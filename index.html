@@ -17,18 +17,21 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 #choices button{background:white;color:#20566e}
 #choices button.active{background:#20566e;color:white}
 #mic.recording{background:#c0392b}
+#mic{width:100%;margin:8px 0}
 </style>
 </head>
 <body>
 
 <h1>鋼板寸法メモ</h1>
-<small>Ver.0.4</small>
+<small>Ver.0.5</small>
+
 <input id="search" placeholder="寸法・材質で検索">
 <p id="count"></p>
 <section id="list"></section>
 <button id="add">＋ 新規追加</button>
 
 <form id="form" hidden>
+
 <h2>鋼板データ入力</h2>
 
 <button type="button" id="mic">
@@ -81,6 +84,7 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 </form>
 
 <script>
+
 const $=id=>document.getElementById(id);
 
 const sizes={
@@ -99,18 +103,28 @@ data=JSON.parse(localStorage.getItem('steelMemo')||'[]');
 }catch(e){}
 
 function save(next){
+
 try{
-localStorage.setItem('steelMemo',JSON.stringify(next));
+
+localStorage.setItem(
+'steelMemo',JSON.stringify(next)
+);
+
 data=next;
 render();
 return true;
+
 }catch(e){
+
 alert('保存できませんでした');
 return false;
+
 }
+
 }
 
 function render(){
+
 $('list').replaceChildren();
 
 $('count').textContent=
@@ -131,30 +145,39 @@ a.k+' ｜ '+a.v+' × '+a.h+
 c.append(p);
 
 let b=document.createElement('button');
+
 b.textContent='編集';
 b.onclick=()=>openForm(i);
 
 let d=document.createElement('button');
+
 d.textContent='削除';
 d.className='danger';
 
 d.onclick=()=>{
+
 if(confirm('削除しますか？')){
+
 save(data.filter((_,j)=>j!==i));
+
 }
+
 };
 
 c.append(b,d);
 $('list').append(c);
 
 });
+
 }
 
 function warning(){
+
 let a=sizes[$('k').value];
 
 return a&&$('t').value&&
 !a.includes(Number($('t').value));
+
 }
 
 function choices(){
@@ -178,21 +201,26 @@ b.className=
 Number($('t').value)===x?'active':'';
 
 b.onclick=()=>{
+
 $('t').value=x;
 choices();
 check();
+
 };
 
 $('choices').append(b);
 
 }
+
 }
 
 function check(){
+
 $('status').textContent=
 warning()?
 '⚠ 候補にない厚さです。確認してください。':
 listening?'🎙 音声入力中…':'';
+
 }
 
 function openForm(i=-1){
@@ -200,6 +228,7 @@ function openForm(i=-1){
 stopVoice();
 
 edit=i;
+
 $('form').reset();
 
 if(i>=0){
@@ -207,7 +236,9 @@ if(i>=0){
 let a=data[i];
 
 for(let key of ['v','h','t','n']){
+
 $(key).value=a[key];
+
 }
 
 $('k').value=sizes[a.k]?a.k:'other';
@@ -226,20 +257,26 @@ $('form').scrollIntoView();
 $('add').onclick=()=>openForm();
 
 $('cancel').onclick=()=>{
+
 stopVoice();
 $('form').hidden=true;
+
 };
 
 $('search').oninput=render;
 
 $('k').onchange=()=>{
+
 choices();
 check();
+
 };
 
 $('t').oninput=()=>{
+
 choices();
 check();
+
 };
 
 function parse(raw){
@@ -250,11 +287,10 @@ let s=(raw||$('speech').value)
 .replace(/(\d)\s*(?:点|てん|・)\s*(\d)/g,'$1.$2')
 .replace(/(\d),(?=\d{3}(?:\D|$))/g,'$1');
 
-let m=s.match(
-/(?:SUS|サス|SPG|エスピー(?:ジー|ジイ)|SS(?:400)?|エスエス)/
-);
+let materialPattern=
+/SUS|サス|SPG|エスピー(?:ジー|ジイ)|SS(?:400)?|エスエス/g;
 
-if(m){
+for(let m of s.matchAll(materialPattern)){
 
 let k=m[0];
 
@@ -265,30 +301,47 @@ $('k').value=
 }
 
 for(let [id,key] of [
-['t','厚さ|板厚'],
-['v','縦の長さ|縦幅|縦|たて'],
-['h','横の長さ|横幅|横|よこ'],
-['n','枚数']
+
+['t','厚さ|暑さ|熱さ|あつさ|アツサ|板厚|いたあつ|ばんこう'],
+
+['v','縦の長さ|縦幅|縦|盾|たて|タテ'],
+
+['h','横の長さ|横幅|横|よこ|ヨコ'],
+
+['n','枚数|まいすう|マイスウ']
+
 ]){
 
-let m=s.match(new RegExp(
-'(?:'+key+')[\\s:：はが、]*([0-9]+(?:\\.[0-9]+)?)'
-));
+let re=new RegExp(
 
-if(m)$(id).value=m[1];
+'(?:'+key+')[\\s:：はがの、。,]*([0-9]+(?:\\.[0-9]+)?)',
+
+'g'
+
+);
+
+for(let m of s.matchAll(re)){
+
+$(id).value=m[1];
 
 }
 
-let n=s.match(/(\d+)\s*枚/);
+}
 
-if(n)$('n').value=n[1];
+for(let n of s.matchAll(/(\d+)\s*枚/g)){
+
+$('n').value=n[1];
+
+}
 
 choices();
 check();
 
 if(!listening&&!warning()){
+
 $('status').textContent=
 '入力内容を確認してください。';
+
 }
 
 }
@@ -302,11 +355,13 @@ listening=false;
 clearTimeout(restartTimer);
 
 $('mic').textContent='🎙 音声入力開始';
+
 $('mic').classList.remove('recording');
 
 if(recognition){
 
 let r=recognition;
+
 recognition=null;
 
 try{r.stop()}catch(e){}
@@ -363,7 +418,7 @@ let words=e.results[i][0].transcript;
 $('speech').value+=
 ($('speech').value?'、':'')+words;
 
-parse($('speech').value);
+parse(words);
 
 }
 
@@ -425,7 +480,6 @@ $('mic').onclick=()=>{
 if(listening){
 
 stopVoice();
-check();
 
 $('status').textContent=
 warning()?
@@ -439,6 +493,7 @@ return;
 listening=true;
 
 $('mic').textContent='■ 音声入力終了';
+
 $('mic').classList.add('recording');
 
 startVoice();
@@ -452,26 +507,40 @@ e.preventDefault();
 stopVoice();
 
 if(warning()&&!confirm(
+
 '候補にない厚さ '+$('t').value+
 ' mm です。この値で保存しますか？'
+
 ))return;
 
 let a={};
 
 for(let key of ['v','h','t','n']){
+
 a[key]=$(key).value;
+
 }
 
 a.k=$('k').value==='other'?
 $('other').value.trim():$('k').value;
 
+if(!a.k){
+
+alert('材質を入力してください');
+return;
+
+}
+
 let next=data.slice();
 
 if(edit<0)next.push(a);
+
 else next[edit]=a;
 
 if(save(next)){
+
 $('form').hidden=true;
+
 }
 
 };
