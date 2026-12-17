@@ -1,1 +1,150 @@
 
+ 
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鋼板寸法メモ</title>
+<style>
+body{font:16px system-ui;background:#eef2f5;color:#203040;max-width:700px;margin:auto;padding:16px}
+h1{font-size:25px}
+input,textarea,button{font:inherit;padding:12px;border:1px solid #bbc5cc;border-radius:8px;box-sizing:border-box}
+input,textarea{width:100%;margin:6px 0 12px}
+button{background:#20566e;color:white;margin:4px 2px}
+article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
+.danger{background:#a43d3d}
+#add{width:100%}
+</style>
+</head>
+<body>
+<h1>鋼板寸法メモ</h1>
+<input id="search" placeholder="寸法・種類で検索">
+<p id="count"></p>
+<section id="list"></section>
+<button id="add">＋ 新規追加</button>
+
+<form id="form" hidden>
+<h2>鋼板データ入力</h2>
+<textarea id="speech" placeholder="縦1000、横500、厚さ3.2、種類SS400、枚数2"></textarea>
+<button type="button" id="mic">🎙 音声入力</button>
+<button type="button" id="parse">入力欄に反映</button>
+<p id="status"></p>
+<label>縦（mm）<input id="v" type="number" min="0.001" step="any" required></label>
+<label>横（mm）<input id="h" type="number" min="0.001" step="any" required></label>
+<label>厚さ（mm）<input id="t" type="number" min="0.001" step="any" required></label>
+<label>種類<input id="k" required></label>
+<label>枚数<input id="n" type="number" min="1" step="1" value="1" required></label>
+<button type="submit">保存</button>
+<button type="button" id="cancel">取消</button>
+</form>
+
+<script>
+const $=id=>document.getElementById(id);
+let data=[];
+let edit=-1;
+try{
+data=JSON.parse(localStorage.getItem("steelMemo")||"[]");
+}catch(e){}
+
+function save(){
+try{
+localStorage.setItem("steelMemo",JSON.stringify(data));
+}catch(e){
+alert("端末に保存できませんでした");
+}
+render();
+}
+
+function render(){
+$("list").replaceChildren();
+$("count").textContent="登録件数："+data.length+"件";
+const q=$("search").value.toLowerCase();
+data.forEach((a,i)=>{
+if(!Object.values(a).join(" ").toLowerCase().includes(q))return;
+const card=document.createElement("article");
+const text=document.createElement("p");
+text.textContent=a.k+" ｜ "+a.v+" × "+a.h+" mm ｜ 厚さ "+a.t+" mm ｜ "+a.n+"枚";
+card.append(text);
+const b=document.createElement("button");
+b.textContent="編集";
+b.onclick=()=>openForm(i);
+const d=document.createElement("button");
+d.textContent="削除";
+d.className="danger";
+d.onclick=()=>{
+if(confirm("削除しますか？")){
+data.splice(i,1);
+save();
+}
+};
+card.append(b,d);
+$("list").append(card);
+});
+}
+
+function openForm(i=-1){
+edit=i;
+$("form").reset();
+$("status").textContent="";
+if(i>=0){
+for(const key of ["v","h","t","k","n"])
+$(key).value=data[i][key];
+}
+$("form").hidden=false;
+$("form").scrollIntoView({behavior:"smooth"});
+}
+
+$("add").onclick=()=>openForm();
+$("cancel").onclick=()=>{$("form").hidden=true};
+$("search").oninput=render;
+
+function parse(){
+const s=$("speech").value.normalize("NFKC");
+for(const [id,key] of [["v","縦"],["h","横"],["t","厚さ"],["n","枚数"]]){
+const m=s.match(new RegExp(key+"[\\s:：は、]*([0-9]+(?:\\.[0-9]+)?)"));
+if(m)$(id).value=m[1];
+}
+const k=s.match(/(?:種類|材質)[\s:：は、]*([^、,。\n]+?)(?=\s*枚数|[、,。\n]|$)/);
+if(k)$("k").value=k[1].trim();
+$("status").textContent="入力された内容を確認してください";
+}
+
+$("parse").onclick=parse;
+$("mic").onclick=()=>{
+const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!R){
+$("speech").focus();
+$("status").textContent="キーボードのマイクを使ってください";
+return;
+}
+try{
+const r=new R();
+r.lang="ja-JP";
+r.onresult=e=>{
+$("speech").value=e.results[0][0].transcript;
+parse();
+};
+r.onerror=()=>{
+$("status").textContent="キーボードのマイクをお試しください";
+};
+r.start();
+}catch(e){
+$("status").textContent="マイクを開始できません";
+}
+};
+
+$("form").onsubmit=e=>{
+e.preventDefault();
+const a={};
+for(const key of ["v","h","t","k","n"])
+a[key]=$(key).value;
+if(edit<0)data.push(a);
+else data[edit]=a;
+save();
+$("form").hidden=true;
+};
+render();
+</script>
+</body>
+</html>
