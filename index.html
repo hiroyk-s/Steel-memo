@@ -1,147 +1,298 @@
+
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>鋼板寸法メモ</title>
 <style>
-body{font:16px system-ui;background:#eef2f5;color:#203040;max-width:700px;margin:auto;padding:16px}
-h1{font-size:25px}
-input,textarea,button{font:inherit;padding:12px;border:1px solid #bbc5cc;border-radius:8px;box-sizing:border-box}
-input,textarea{width:100%;margin:6px 0 12px}
-button{background:#20566e;color:white;margin:4px 2px}
+body{font:17px system-ui;background:#eef2f5;color:#203040;max-width:700px;margin:auto;padding:16px}
+input,select,textarea,button{font:inherit;padding:12px;border:1px solid #bbc5cc;border-radius:8px;box-sizing:border-box}
+input,select,textarea{width:100%;margin:6px 0 12px}
+button{background:#20566e;color:white;margin:4px}
 article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 .danger{background:#a43d3d}
 #add{width:100%}
+#status{color:#a43d3d}
+#choices button{background:white;color:#20566e}
+#choices button.active{background:#20566e;color:white}
 </style>
 </head>
 <body>
+
 <h1>鋼板寸法メモ</h1>
-<input id="search" placeholder="寸法・種類で検索">
+<small>Ver.0.3</small>
+<input id="search" placeholder="寸法・材質で検索">
 <p id="count"></p>
 <section id="list"></section>
 <button id="add">＋ 新規追加</button>
 
 <form id="form" hidden>
 <h2>鋼板データ入力</h2>
-<textarea id="speech" placeholder="縦1000、横500、厚さ3.2、種類SS400、枚数2"></textarea>
+
+<label>材質
+<select id="k" required>
+<option value="">選択してください</option>
+<option>SS</option>
+<option>SUS</option>
+<option>SPG</option>
+<option value="other">その他</option>
+</select>
+</label>
+
+<input id="other" placeholder="その他の材質" hidden>
+
+<label>厚さ（mm）
+<input id="t" type="number" min="0.001" step="any" required>
+</label>
+<div id="choices"></div>
+
+<label>縦（mm）
+<input id="v" type="number" min="0.001" step="any" required>
+</label>
+
+<label>横（mm）
+<input id="h" type="number" min="0.001" step="any" required>
+</label>
+
+<label>枚数
+<input id="n" type="number" min="1" step="1" value="1" required>
+</label>
+
+<textarea id="speech" placeholder="SS、厚さ1.6、縦1000、横500、枚数2"></textarea>
 <button type="button" id="mic">🎙 音声入力</button>
 <button type="button" id="parse">入力欄に反映</button>
-<p id="status"></p>
-<label>縦（mm）<input id="v" type="number" min="0.001" step="any" required></label>
-<label>横（mm）<input id="h" type="number" min="0.001" step="any" required></label>
-<label>厚さ（mm）<input id="t" type="number" min="0.001" step="any" required></label>
-<label>種類<input id="k" required></label>
-<label>枚数<input id="n" type="number" min="1" step="1" value="1" required></label>
-<button type="submit">保存</button>
+<p id="status" role="status"></p>
+<button>保存</button>
 <button type="button" id="cancel">取消</button>
 </form>
 
 <script>
 const $=id=>document.getElementById(id);
-let data=[];
-let edit=-1;
+
+const sizes={
+SS:[1.6,2.3,3.2,4.5,6,9,12],
+SUS:[1,1.5,2],
+SPG:[0.8,1,1.2,1.6,2.3,3.2]
+};
+
+let data=[],edit=-1;
+
 try{
-data=JSON.parse(localStorage.getItem("steelMemo")||"[]");
+data=JSON.parse(localStorage.getItem('steelMemo')||'[]');
 }catch(e){}
 
-function save(){
+function save(next){
 try{
-localStorage.setItem("steelMemo",JSON.stringify(data));
-}catch(e){
-alert("端末に保存できませんでした");
-}
+localStorage.setItem('steelMemo',JSON.stringify(next));
+data=next;
 render();
+return true;
+}catch(e){
+alert('保存できませんでした');
+return false;
+}
 }
 
 function render(){
-$("list").replaceChildren();
-$("count").textContent="登録件数："+data.length+"件";
-const q=$("search").value.toLowerCase();
+$('list').replaceChildren();
+$('count').textContent='登録件数：'+data.length+'件';
+
 data.forEach((a,i)=>{
-if(!Object.values(a).join(" ").toLowerCase().includes(q))return;
-const card=document.createElement("article");
-const text=document.createElement("p");
-text.textContent=a.k+" ｜ "+a.v+" × "+a.h+" mm ｜ 厚さ "+a.t+" mm ｜ "+a.n+"枚";
-card.append(text);
-const b=document.createElement("button");
-b.textContent="編集";
-b.onclick=()=>openForm(i);
-const d=document.createElement("button");
-d.textContent="削除";
-d.className="danger";
-d.onclick=()=>{
-if(confirm("削除しますか？")){
-data.splice(i,1);
-save();
+if(!Object.values(a).join(' ').toLowerCase().includes($('search').value.toLowerCase()))return;
+
+let c=document.createElement('article');
+let p=document.createElement('p');
+
+p.textContent=a.k+' ｜ '+a.v+' × '+a.h+' mm ｜ 厚さ '+a.t+' mm ｜ '+a.n+'枚';
+
+c.append(p);
+
+for(const [label,fn] of [
+['編集',()=>openForm(i)],
+['削除',()=>{
+if(confirm('削除しますか？'))
+save(data.filter((_,j)=>j!==i));
+}]
+]){
+let b=document.createElement('button');
+b.textContent=label;
+b.onclick=fn;
+if(label==='削除')b.className='danger';
+c.append(b);
 }
-};
-card.append(b,d);
-$("list").append(card);
+
+$('list').append(c);
 });
+}
+
+function warning(){
+let a=sizes[$('k').value];
+return a&&$('t').value&&!a.includes(Number($('t').value));
+}
+
+function choices(){
+$('other').hidden=$('k').value!=='other';
+$('other').required=!$('other').hidden;
+$('choices').replaceChildren();
+
+for(let x of sizes[$('k').value]||[]){
+let b=document.createElement('button');
+b.type='button';
+b.textContent=x<=2&&Number.isInteger(x)?x.toFixed(1):x;
+b.className=Number($('t').value)===x?'active':'';
+
+b.onclick=()=>{
+$('t').value=x;
+choices();
+check();
+};
+
+$('choices').append(b);
+}
+}
+
+function check(){
+$('status').textContent=warning()?
+'⚠ 候補にない厚さです。確認してください。':'';
 }
 
 function openForm(i=-1){
 edit=i;
-$("form").reset();
-$("status").textContent="";
+$('form').reset();
+
 if(i>=0){
-for(const key of ["v","h","t","k","n"])
-$(key).value=data[i][key];
-}
-$("form").hidden=false;
-$("form").scrollIntoView({behavior:"smooth"});
+let a=data[i];
+
+for(let key of ['v','h','t','n'])
+$(key).value=a[key];
+
+$('k').value=sizes[a.k]?a.k:'other';
+$('other').value=sizes[a.k]?'':a.k;
 }
 
-$("add").onclick=()=>openForm();
-$("cancel").onclick=()=>{$("form").hidden=true};
-$("search").oninput=render;
+choices();
+check();
+$('form').hidden=false;
+$('form').scrollIntoView();
+}
+
+$('add').onclick=()=>openForm();
+
+$('cancel').onclick=()=>{
+$('form').hidden=true;
+};
+
+$('search').oninput=render;
+
+$('k').onchange=()=>{
+choices();
+check();
+};
+
+$('t').oninput=()=>{
+choices();
+check();
+};
 
 function parse(){
-const s=$("speech").value.normalize("NFKC");
-for(const [id,key] of [["v","縦"],["h","横"],["t","厚さ"],["n","枚数"]]){
-const m=s.match(new RegExp(key+"[\\s:：は、]*([0-9]+(?:\\.[0-9]+)?)"));
-if(m)$(id).value=m[1];
-}
-const k=s.match(/(?:種類|材質)[\s:：は、]*([^、,。\n]+?)(?=\s*枚数|[、,。\n]|$)/);
-if(k)$("k").value=k[1].trim();
-$("status").textContent="入力された内容を確認してください";
+
+let s=$('speech').value
+.normalize('NFKC')
+.toUpperCase()
+.replace(/(\d)\s*(?:点|てん|・)\s*(\d)/g,'$1.$2');
+
+let m=s.match(/(?:SUS|サス|SPG|エスピー(?:ジー|ジイ)|SS(?:400)?|エスエス)/);
+
+if(m){
+let k=m[0];
+
+$('k').value=
+/SUS|サス/.test(k)?'SUS':
+/SPG|エスピー/.test(k)?'SPG':'SS';
 }
 
-$("parse").onclick=parse;
-$("mic").onclick=()=>{
-const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+let missing=[];
+
+for(let [id,key] of [
+['t','厚さ|板厚'],
+['v','縦'],
+['h','横'],
+['n','枚数']
+]){
+
+let m=s.match(new RegExp(
+'(?:'+key+')[\\s:：は、]*([0-9]+(?:\\.[0-9]+)?)'
+));
+
+if(m)$(id).value=m[1];
+else missing.push(key);
+}
+
+choices();
+
+$('status').textContent=
+(warning()?'⚠ 候補にない厚さです。 ':'')+
+(missing.length?'認識できなかった項目：'+missing.join('、')+'。 ':'')+
+'入力内容を確認してください。';
+}
+
+$('parse').onclick=parse;
+
+$('mic').onclick=()=>{
+
+let R=window.SpeechRecognition||
+window.webkitSpeechRecognition;
+
 if(!R){
-$("speech").focus();
-$("status").textContent="キーボードのマイクを使ってください";
+$('speech').focus();
+$('status').textContent='キーボードのマイクを使ってください';
 return;
 }
+
 try{
-const r=new R();
-r.lang="ja-JP";
+let r=new R();
+r.lang='ja-JP';
+
 r.onresult=e=>{
-$("speech").value=e.results[0][0].transcript;
+$('speech').value=e.results[0][0].transcript;
 parse();
 };
+
 r.onerror=()=>{
-$("status").textContent="キーボードのマイクをお試しください";
+$('status').textContent='キーボードのマイクをお試しください';
 };
+
 r.start();
+
 }catch(e){
-$("status").textContent="マイクを開始できません";
+$('status').textContent='マイクを開始できません';
 }
 };
 
-$("form").onsubmit=e=>{
+$('form').onsubmit=e=>{
 e.preventDefault();
-const a={};
-for(const key of ["v","h","t","k","n"])
+
+if(warning()&&!confirm(
+'候補にない厚さ '+$('t').value+' mm です。この値で保存しますか？'
+))return;
+
+let a={};
+
+for(let key of ['v','h','t','n'])
 a[key]=$(key).value;
-if(edit<0)data.push(a);
-else data[edit]=a;
-save();
-$("form").hidden=true;
+
+a.k=$('k').value==='other'?
+$('other').value.trim():$('k').value;
+
+let next=data.slice();
+
+if(edit<0)next.push(a);
+else next[edit]=a;
+
+if(save(next))$('form').hidden=true;
 };
+
 render();
 </script>
 </body>
