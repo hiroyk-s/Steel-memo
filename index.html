@@ -13,15 +13,16 @@ button{background:#20566e;color:white;margin:4px}
 article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 .danger{background:#a43d3d}
 #add{width:100%}
-#status{color:#a43d3d}
+#status{color:#20566e}
 #choices button{background:white;color:#20566e}
 #choices button.active{background:#20566e;color:white}
+#mic.recording{background:#c0392b}
 </style>
 </head>
 <body>
 
 <h1>鋼板寸法メモ</h1>
-<small>Ver.0.3</small>
+<small>Ver.0.4</small>
 <input id="search" placeholder="寸法・材質で検索">
 <p id="count"></p>
 <section id="list"></section>
@@ -29,6 +30,12 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 
 <form id="form" hidden>
 <h2>鋼板データ入力</h2>
+
+<button type="button" id="mic">
+🎙 音声入力開始
+</button>
+
+<p id="status" role="status"></p>
 
 <label>材質
 <select id="k" required>
@@ -45,6 +52,7 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 <label>厚さ（mm）
 <input id="t" type="number" min="0.001" step="any" required>
 </label>
+
 <div id="choices"></div>
 
 <label>縦（mm）
@@ -59,12 +67,17 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 <input id="n" type="number" min="1" step="1" value="1" required>
 </label>
 
+<label>音声認識結果
 <textarea id="speech" placeholder="SS、厚さ1.6、縦1000、横500、枚数2"></textarea>
-<button type="button" id="mic">🎙 音声入力</button>
-<button type="button" id="parse">入力欄に反映</button>
-<p id="status" role="status"></p>
-<button>保存</button>
+</label>
+
+<button type="button" id="parse">
+入力欄に反映
+</button>
+
+<button type="submit">保存</button>
 <button type="button" id="cancel">取消</button>
+
 </form>
 
 <script>
@@ -77,6 +90,9 @@ SPG:[0.8,1,1.2,1.6,2.3,3.2]
 };
 
 let data=[],edit=-1;
+let recognition=null;
+let listening=false;
+let restartTimer=null;
 
 try{
 data=JSON.parse(localStorage.getItem('steelMemo')||'[]');
@@ -96,51 +112,70 @@ return false;
 
 function render(){
 $('list').replaceChildren();
-$('count').textContent='登録件数：'+data.length+'件';
+
+$('count').textContent=
+'登録件数：'+data.length+'件';
 
 data.forEach((a,i)=>{
-if(!Object.values(a).join(' ').toLowerCase().includes($('search').value.toLowerCase()))return;
+
+if(!Object.values(a).join(' ').toLowerCase()
+.includes($('search').value.toLowerCase()))return;
 
 let c=document.createElement('article');
 let p=document.createElement('p');
 
-p.textContent=a.k+' ｜ '+a.v+' × '+a.h+' mm ｜ 厚さ '+a.t+' mm ｜ '+a.n+'枚';
+p.textContent=
+a.k+' ｜ '+a.v+' × '+a.h+
+' mm ｜ 厚さ '+a.t+' mm ｜ '+a.n+'枚';
 
 c.append(p);
 
-for(const [label,fn] of [
-['編集',()=>openForm(i)],
-['削除',()=>{
-if(confirm('削除しますか？'))
-save(data.filter((_,j)=>j!==i));
-}]
-]){
 let b=document.createElement('button');
-b.textContent=label;
-b.onclick=fn;
-if(label==='削除')b.className='danger';
-c.append(b);
-}
+b.textContent='編集';
+b.onclick=()=>openForm(i);
 
+let d=document.createElement('button');
+d.textContent='削除';
+d.className='danger';
+
+d.onclick=()=>{
+if(confirm('削除しますか？')){
+save(data.filter((_,j)=>j!==i));
+}
+};
+
+c.append(b,d);
 $('list').append(c);
+
 });
 }
 
 function warning(){
 let a=sizes[$('k').value];
-return a&&$('t').value&&!a.includes(Number($('t').value));
+
+return a&&$('t').value&&
+!a.includes(Number($('t').value));
 }
 
 function choices(){
+
 $('other').hidden=$('k').value!=='other';
 $('other').required=!$('other').hidden;
+
 $('choices').replaceChildren();
 
 for(let x of sizes[$('k').value]||[]){
+
 let b=document.createElement('button');
+
 b.type='button';
-b.textContent=x<=2&&Number.isInteger(x)?x.toFixed(1):x;
-b.className=Number($('t').value)===x?'active':'';
+
+b.textContent=
+x<=2&&Number.isInteger(x)?
+x.toFixed(1):x;
+
+b.className=
+Number($('t').value)===x?'active':'';
 
 b.onclick=()=>{
 $('t').value=x;
@@ -149,37 +184,49 @@ check();
 };
 
 $('choices').append(b);
+
 }
 }
 
 function check(){
-$('status').textContent=warning()?
-'⚠ 候補にない厚さです。確認してください。':'';
+$('status').textContent=
+warning()?
+'⚠ 候補にない厚さです。確認してください。':
+listening?'🎙 音声入力中…':'';
 }
 
 function openForm(i=-1){
+
+stopVoice();
+
 edit=i;
 $('form').reset();
 
 if(i>=0){
+
 let a=data[i];
 
-for(let key of ['v','h','t','n'])
+for(let key of ['v','h','t','n']){
 $(key).value=a[key];
+}
 
 $('k').value=sizes[a.k]?a.k:'other';
 $('other').value=sizes[a.k]?'':a.k;
+
 }
 
 choices();
 check();
+
 $('form').hidden=false;
 $('form').scrollIntoView();
+
 }
 
 $('add').onclick=()=>openForm();
 
 $('cancel').onclick=()=>{
+stopVoice();
 $('form').hidden=true;
 };
 
@@ -195,92 +242,225 @@ choices();
 check();
 };
 
-function parse(){
+function parse(raw){
 
-let s=$('speech').value
+let s=(raw||$('speech').value)
 .normalize('NFKC')
 .toUpperCase()
-.replace(/(\d)\s*(?:点|てん|・)\s*(\d)/g,'$1.$2');
+.replace(/(\d)\s*(?:点|てん|・)\s*(\d)/g,'$1.$2')
+.replace(/(\d),(?=\d{3}(?:\D|$))/g,'$1');
 
-let m=s.match(/(?:SUS|サス|SPG|エスピー(?:ジー|ジイ)|SS(?:400)?|エスエス)/);
+let m=s.match(
+/(?:SUS|サス|SPG|エスピー(?:ジー|ジイ)|SS(?:400)?|エスエス)/
+);
 
 if(m){
+
 let k=m[0];
 
 $('k').value=
 /SUS|サス/.test(k)?'SUS':
 /SPG|エスピー/.test(k)?'SPG':'SS';
-}
 
-let missing=[];
+}
 
 for(let [id,key] of [
 ['t','厚さ|板厚'],
-['v','縦'],
-['h','横'],
+['v','縦の長さ|縦幅|縦|たて'],
+['h','横の長さ|横幅|横|よこ'],
 ['n','枚数']
 ]){
 
 let m=s.match(new RegExp(
-'(?:'+key+')[\\s:：は、]*([0-9]+(?:\\.[0-9]+)?)'
+'(?:'+key+')[\\s:：はが、]*([0-9]+(?:\\.[0-9]+)?)'
 ));
 
 if(m)$(id).value=m[1];
-else missing.push(key);
+
 }
 
-choices();
+let n=s.match(/(\d+)\s*枚/);
 
+if(n)$('n').value=n[1];
+
+choices();
+check();
+
+if(!listening&&!warning()){
 $('status').textContent=
-(warning()?'⚠ 候補にない厚さです。 ':'')+
-(missing.length?'認識できなかった項目：'+missing.join('、')+'。 ':'')+
 '入力内容を確認してください。';
 }
 
-$('parse').onclick=parse;
+}
 
-$('mic').onclick=()=>{
+$('parse').onclick=()=>parse();
 
-let R=window.SpeechRecognition||
+function stopVoice(){
+
+listening=false;
+
+clearTimeout(restartTimer);
+
+$('mic').textContent='🎙 音声入力開始';
+$('mic').classList.remove('recording');
+
+if(recognition){
+
+let r=recognition;
+recognition=null;
+
+try{r.stop()}catch(e){}
+
+}
+
+}
+
+function startVoice(){
+
+if(!listening)return;
+
+const R=window.SpeechRecognition||
 window.webkitSpeechRecognition;
 
 if(!R){
+
+stopVoice();
+
 $('speech').focus();
-$('status').textContent='キーボードのマイクを使ってください';
+
+$('status').textContent=
+'キーボードのマイクを使用してください。';
+
 return;
+
 }
 
-try{
 let r=new R();
+
+recognition=r;
+
 r.lang='ja-JP';
+r.continuous=true;
+r.interimResults=false;
+
+r.onstart=()=>{
+
+$('status').textContent=
+'🎙 音声入力中…';
+
+};
 
 r.onresult=e=>{
-$('speech').value=e.results[0][0].transcript;
-parse();
+
+if(recognition!==r)return;
+
+for(let i=e.resultIndex;i<e.results.length;i++){
+
+if(e.results[i].isFinal){
+
+let words=e.results[i][0].transcript;
+
+$('speech').value+=
+($('speech').value?'、':'')+words;
+
+parse($('speech').value);
+
+}
+
+}
+
 };
 
-r.onerror=()=>{
-$('status').textContent='キーボードのマイクをお試しください';
+r.onend=()=>{
+
+if(recognition!==r)return;
+
+recognition=null;
+
+if(listening&&!$('form').hidden){
+
+$('status').textContent=
+'音声入力を再開しています…';
+
+restartTimer=setTimeout(startVoice,500);
+
+}else{
+
+stopVoice();
+
+}
+
 };
+
+r.onerror=e=>{
+
+if(recognition!==r)return;
+
+if(e.error==='no-speech')return;
+
+stopVoice();
+
+$('status').textContent=
+'音声認識エラー：'+e.error;
+
+};
+
+try{
 
 r.start();
 
 }catch(e){
-$('status').textContent='マイクを開始できません';
+
+stopVoice();
+
+$('status').textContent=
+'マイクを開始できませんでした。';
+
 }
+
+}
+
+$('mic').onclick=()=>{
+
+if(listening){
+
+stopVoice();
+check();
+
+$('status').textContent=
+warning()?
+'⚠ 厚さを確認してください。':
+'音声入力終了。内容を確認してください。';
+
+return;
+
+}
+
+listening=true;
+
+$('mic').textContent='■ 音声入力終了';
+$('mic').classList.add('recording');
+
+startVoice();
+
 };
 
 $('form').onsubmit=e=>{
+
 e.preventDefault();
 
+stopVoice();
+
 if(warning()&&!confirm(
-'候補にない厚さ '+$('t').value+' mm です。この値で保存しますか？'
+'候補にない厚さ '+$('t').value+
+' mm です。この値で保存しますか？'
 ))return;
 
 let a={};
 
-for(let key of ['v','h','t','n'])
+for(let key of ['v','h','t','n']){
 a[key]=$(key).value;
+}
 
 a.k=$('k').value==='other'?
 $('other').value.trim():$('k').value;
@@ -290,10 +470,14 @@ let next=data.slice();
 if(edit<0)next.push(a);
 else next[edit]=a;
 
-if(save(next))$('form').hidden=true;
+if(save(next)){
+$('form').hidden=true;
+}
+
 };
 
 render();
+
 </script>
 </body>
 </html>
