@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ja">
 <head>
@@ -21,25 +20,26 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 </style>
 </head>
 <body>
-
 <h1>鋼板寸法メモ</h1>
-<small>Ver.0.5</small>
-
+<small>Ver.0.6</small>
+<article>
+<strong id="sync" role="status">Firebase 読み込み中…</strong>
+<p id="account"></p>
+<button id="login" disabled>Googleでログイン</button>
+<button id="logout" hidden>ログアウト</button>
+<button id="migrate" hidden></button>
+<p id="local"></p>
+</article>
 <input id="search" placeholder="寸法・材質で検索">
 <p id="count"></p>
 <section id="list"></section>
-<button id="add">＋ 新規追加</button>
-
+<button disabled id="add">＋ 新規追加</button>
 <form id="form" hidden>
-
 <h2>鋼板データ入力</h2>
-
 <button type="button" id="mic">
 🎙 音声入力開始
 </button>
-
 <p id="status" role="status"></p>
-
 <label>材質
 <select id="k" required>
 <option value="">選択してください</option>
@@ -49,504 +49,349 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 <option value="other">その他</option>
 </select>
 </label>
-
 <input id="other" placeholder="その他の材質" hidden>
-
 <label>厚さ（mm）
 <input id="t" type="number" min="0.001" step="any" required>
 </label>
-
 <div id="choices"></div>
-
 <label>縦（mm）
 <input id="v" type="number" min="0.001" step="any" required>
 </label>
-
 <label>横（mm）
 <input id="h" type="number" min="0.001" step="any" required>
 </label>
-
 <label>枚数
 <input id="n" type="number" min="1" step="1" value="1" required>
 </label>
-
 <label>音声認識結果
 <textarea id="speech" placeholder="SS、厚さ1.6、縦1000、横500、枚数2"></textarea>
 </label>
-
 <button type="button" id="parse">
 入力欄に反映
 </button>
-
 <button type="submit">保存</button>
 <button type="button" id="cancel">取消</button>
-
 </form>
-
-<script>
-
+<script type="module">
 const $=id=>document.getElementById(id);
-
 const sizes={
 SS:[1.6,2.3,3.2,4.5,6,9,12],
 SUS:[1,1.5,2],
 SPG:[0.8,1,1.2,1.6,2.3,3.2]
 };
-
 let data=[],edit=-1;
 let recognition=null;
 let listening=false;
 let restartTimer=null;
-
-try{
-data=JSON.parse(localStorage.getItem('steelMemo')||'[]');
-}catch(e){}
-
-function save(next){
-
-try{
-
-localStorage.setItem(
-'steelMemo',JSON.stringify(next)
-);
-
-data=next;
-render();
-return true;
-
-}catch(e){
-
-alert('保存できませんでした');
-return false;
-
+let ref,unsubscribe,auth,api,ready=false,busy=false,rev=0,base,old=[],imported=false;
+const sync=s=>$('sync').textContent=s;
+function controls(){
+ $('add').disabled=!ready||busy;
+ $('migrate').hidden=!ready||imported||!old.length;
+ $('migrate').disabled=busy;
+ $('logout').disabled=busy;
+ $('form').querySelector('[type=submit]').disabled=busy||!ready;
+ $('cancel').disabled=busy;
+ $('list').inert=busy||!ready;
 }
-
+try{
+ const rows=JSON.parse(localStorage.getItem('steelMemo')||'[]');
+ if(!Array.isArray(rows)||!rows.every(r=>['k','v','h','t','n'].every(k=>r[k]!=null)))throw Error();
+ old=rows;
+ $('local').textContent='この端末の旧版データ '+old.length+'件（端末に残ります）';
+ $('migrate').textContent='旧版の'+old.length+'件を取り込む';
+}catch{$('local').textContent='旧版データを読み取れません。元のデータは保持されています。'}
+async function save(rows,expected,transfer=false){
+ if(!ready||busy)return false;
+ busy=true;controls();
+ const target=ref;
+ try{
+ await api.runTransaction(api.getFirestore(),async tx=>{
+ const snap=await tx.get(target);
+ const current=snap.data()||{rev:0,imported:false};
+ if(current.rev!==expected||transfer&&current.imported)throw Error('conflict');
+ tx.set(target,{rows,rev:expected+1,imported:transfer||current.imported});
+ });
+ return true;
+ }catch(e){
+ alert(e.message==='conflict'?'別の端末で更新されました。取消後、最新の一覧からやり直してください。':'保存失敗。通信とアクセス権を確認してください。 '+(e.code||''));
+ return false;
+ }finally{busy=false;controls()}
 }
-
+$('migrate').onclick=async()=>{
+ if(confirm($('account').textContent+' に旧版の'+old.length+'件を追加します。取り込みはアカウントごとに1回です。続けますか？')){
+ if(await save([...data,...old],rev,true))alert('取り込みました。');
+ }
+};
+async function connect(){
+ const url='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
+ const [app,A,F]=await Promise.all(['app','auth','firestore'].map(x=>import(url+x+'.js')));
+ app.initializeApp({
+ apiKey:'AIzaSyB_ScgZ9R29XX8QJdp33-JnJJdUYpPpS-g',
+ authDomain:'steel-memo.firebaseapp.com',projectId:'steel-memo',
+ storageBucket:'steel-memo.firebasestorage.app',messagingSenderId:'615619189868',
+ appId:'1:615619189868:web:4b5a43a49407431ed88c49'});
+ api=F;auth=A.getAuth();
+ $('login').onclick=async()=>{
+ try{await A.signInWithPopup(auth,new A.GoogleAuthProvider())}
+ catch(e){sync('ログイン失敗 '+e.code+'（許可ドメインとポップアップ設定を確認）')}
+ };
+ $('logout').onclick=()=>A.signOut(auth);
+ A.onAuthStateChanged(auth,user=>{
+ unsubscribe?.();stopVoice();$('form').reset();$('form').hidden=true;
+ ready=false;data=[];render();controls();
+ $('login').disabled=false;$('login').hidden=!!user;$('logout').hidden=!user;
+ $('account').textContent=user?.email||'';
+ if(!user)return sync('同じGoogleアカウントで各端末からログインしてください');
+ sync('クラウドに接続中…');
+ ref=F.doc(F.getFirestore(),'users',user.uid,'steelMemo','inventory');
+ unsubscribe=F.onSnapshot(ref,{includeMetadataChanges:true},s=>{
+ if(s.metadata.hasPendingWrites)return;
+ ready=!s.metadata.fromCache;
+ const d=s.data()||{rows:[],rev:0,imported:false};
+ data=d.rows;rev=d.rev;imported=d.imported;
+ sync(ready?'同期済み':'再接続中・保存停止');
+ render();controls();
+ },e=>{ready=false;controls();sync('同期失敗 '+e.code+'。Firestoreルールを確認して再読み込みしてください')});
+ });
+}
+connect().catch(()=>sync('接続できません。通信を確認して再読み込みしてください。'));
 function render(){
-
 $('list').replaceChildren();
-
 $('count').textContent=
 '登録件数：'+data.length+'件';
-
 data.forEach((a,i)=>{
-
 if(!Object.values(a).join(' ').toLowerCase()
 .includes($('search').value.toLowerCase()))return;
-
 let c=document.createElement('article');
 let p=document.createElement('p');
-
 p.textContent=
 a.k+' ｜ '+a.v+' × '+a.h+
 ' mm ｜ 厚さ '+a.t+' mm ｜ '+a.n+'枚';
-
 c.append(p);
-
 let b=document.createElement('button');
-
 b.textContent='編集';
 b.onclick=()=>openForm(i);
-
 let d=document.createElement('button');
-
 d.textContent='削除';
 d.className='danger';
-
 d.onclick=()=>{
-
 if(confirm('削除しますか？')){
-
-save(data.filter((_,j)=>j!==i));
-
+save(data.filter((_,j)=>j!==i),rev);
 }
-
 };
-
 c.append(b,d);
 $('list').append(c);
-
 });
-
 }
-
 function warning(){
-
 let a=sizes[$('k').value];
-
 return a&&$('t').value&&
 !a.includes(Number($('t').value));
-
 }
-
 function choices(){
-
 $('other').hidden=$('k').value!=='other';
 $('other').required=!$('other').hidden;
-
 $('choices').replaceChildren();
-
 for(let x of sizes[$('k').value]||[]){
-
 let b=document.createElement('button');
-
 b.type='button';
-
 b.textContent=
 x<=2&&Number.isInteger(x)?
 x.toFixed(1):x;
-
 b.className=
 Number($('t').value)===x?'active':'';
-
 b.onclick=()=>{
-
 $('t').value=x;
 choices();
 check();
-
 };
-
 $('choices').append(b);
-
 }
-
 }
-
 function check(){
-
 $('status').textContent=
 warning()?
 '⚠ 候補にない厚さです。確認してください。':
 listening?'🎙 音声入力中…':'';
-
 }
-
 function openForm(i=-1){
-
 stopVoice();
-
-edit=i;
-
+edit=i;base=rev;
 $('form').reset();
-
 if(i>=0){
-
 let a=data[i];
-
 for(let key of ['v','h','t','n']){
-
 $(key).value=a[key];
-
 }
-
-$('k').value=sizes[a.k]?a.k:'other';
-$('other').value=sizes[a.k]?'':a.k;
-
+$('k').value=Object.hasOwn(sizes,a.k)?a.k:'other';
+$('other').value=Object.hasOwn(sizes,a.k)?'':a.k;
 }
-
 choices();
 check();
-
 $('form').hidden=false;
 $('form').scrollIntoView();
-
 }
-
 $('add').onclick=()=>openForm();
-
 $('cancel').onclick=()=>{
-
 stopVoice();
 $('form').hidden=true;
-
 };
-
 $('search').oninput=render;
-
 $('k').onchange=()=>{
-
 choices();
 check();
-
 };
-
 $('t').oninput=()=>{
-
 choices();
 check();
-
 };
-
 function parse(raw){
-
 let s=(raw||$('speech').value)
 .normalize('NFKC')
 .toUpperCase()
 .replace(/(\d)\s*(?:点|てん|・)\s*(\d)/g,'$1.$2')
 .replace(/(\d),(?=\d{3}(?:\D|$))/g,'$1');
-
 let materialPattern=
 /SUS|サス|SPG|エスピー(?:ジー|ジイ)|SS(?:400)?|エスエス/g;
-
 for(let m of s.matchAll(materialPattern)){
-
 let k=m[0];
-
 $('k').value=
 /SUS|サス/.test(k)?'SUS':
 /SPG|エスピー/.test(k)?'SPG':'SS';
-
 }
-
 for(let [id,key] of [
-
 ['t','厚さ|暑さ|熱さ|あつさ|アツサ|板厚|いたあつ|ばんこう'],
-
 ['v','縦の長さ|縦幅|縦|盾|たて|タテ'],
-
 ['h','横の長さ|横幅|横|よこ|ヨコ'],
-
 ['n','枚数|まいすう|マイスウ']
-
 ]){
-
 let re=new RegExp(
-
 '(?:'+key+')[\\s:：はがの、。,]*([0-9]+(?:\\.[0-9]+)?)',
-
 'g'
-
 );
-
 for(let m of s.matchAll(re)){
-
 $(id).value=m[1];
-
 }
-
 }
-
 for(let n of s.matchAll(/(\d+)\s*枚/g)){
-
 $('n').value=n[1];
-
 }
-
 choices();
 check();
-
 if(!listening&&!warning()){
-
 $('status').textContent=
 '入力内容を確認してください。';
-
 }
-
 }
-
 $('parse').onclick=()=>parse();
-
 function stopVoice(){
-
 listening=false;
-
 clearTimeout(restartTimer);
-
 $('mic').textContent='🎙 音声入力開始';
-
 $('mic').classList.remove('recording');
-
 if(recognition){
-
 let r=recognition;
-
 recognition=null;
-
 try{r.stop()}catch(e){}
-
 }
-
 }
-
 function startVoice(){
-
 if(!listening)return;
-
 const R=window.SpeechRecognition||
 window.webkitSpeechRecognition;
-
 if(!R){
-
 stopVoice();
-
 $('speech').focus();
-
 $('status').textContent=
 'キーボードのマイクを使用してください。';
-
 return;
-
 }
-
 let r=new R();
-
 recognition=r;
-
 r.lang='ja-JP';
 r.continuous=true;
 r.interimResults=false;
-
 r.onstart=()=>{
-
 $('status').textContent=
 '🎙 音声入力中…';
-
 };
-
 r.onresult=e=>{
-
 if(recognition!==r)return;
-
 for(let i=e.resultIndex;i<e.results.length;i++){
-
 if(e.results[i].isFinal){
-
 let words=e.results[i][0].transcript;
-
 $('speech').value+=
 ($('speech').value?'、':'')+words;
-
 parse(words);
-
 }
-
 }
-
 };
-
 r.onend=()=>{
-
 if(recognition!==r)return;
-
 recognition=null;
-
 if(listening&&!$('form').hidden){
-
 $('status').textContent=
 '音声入力を再開しています…';
-
 restartTimer=setTimeout(startVoice,500);
-
 }else{
-
 stopVoice();
-
 }
-
 };
-
 r.onerror=e=>{
-
 if(recognition!==r)return;
-
 if(e.error==='no-speech')return;
-
 stopVoice();
-
 $('status').textContent=
 '音声認識エラー：'+e.error;
-
 };
-
 try{
-
 r.start();
-
 }catch(e){
-
 stopVoice();
-
 $('status').textContent=
 'マイクを開始できませんでした。';
-
 }
-
 }
-
 $('mic').onclick=()=>{
-
 if(listening){
-
 stopVoice();
-
 $('status').textContent=
 warning()?
 '⚠ 厚さを確認してください。':
 '音声入力終了。内容を確認してください。';
-
 return;
-
 }
-
 listening=true;
-
 $('mic').textContent='■ 音声入力終了';
-
 $('mic').classList.add('recording');
-
 startVoice();
-
 };
-
-$('form').onsubmit=e=>{
-
+$('form').onsubmit=async e=>{
 e.preventDefault();
-
 stopVoice();
-
 if(warning()&&!confirm(
-
 '候補にない厚さ '+$('t').value+
 ' mm です。この値で保存しますか？'
-
 ))return;
-
 let a={};
-
 for(let key of ['v','h','t','n']){
-
 a[key]=$(key).value;
-
 }
-
 a.k=$('k').value==='other'?
 $('other').value.trim():$('k').value;
-
 if(!a.k){
-
 alert('材質を入力してください');
 return;
-
 }
-
 let next=data.slice();
-
 if(edit<0)next.push(a);
-
 else next[edit]=a;
-
-if(save(next)){
-
+if(await save(next,base)){
 $('form').hidden=true;
-
 }
-
 };
-
 render();
-
 </script>
 </body>
 </html>
