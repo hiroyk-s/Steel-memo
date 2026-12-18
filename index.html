@@ -17,11 +17,19 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 #choices button.active{background:#20566e;color:white}
 #mic.recording{background:#c0392b}
 #mic{width:100%;margin:8px 0}
+#list{background:white;border-radius:10px;overflow:hidden;margin-bottom:12px}
+.plate-grid{display:grid;grid-template-columns:1fr .8fr 1fr 1fr .65fr;gap:4px;align-items:center;text-align:center;font-size:14px;padding:12px 5px;overflow-wrap:anywhere}
+.plate-head{background:#20566e;color:white;font-weight:bold;font-size:12px}
+.plate-row{position:relative;overflow:hidden;border-bottom:1px solid #dce3e8;background:#a43d3d}
+.plate-face{position:relative;background:white;transition:transform .18s;touch-action:pan-y;cursor:pointer;min-height:48px;box-sizing:border-box}
+.plate-row.open .plate-face{transform:translateX(-76px)}
+.plate-delete{position:absolute;right:0;top:0;bottom:0;width:76px;margin:0;border:0;border-radius:0;padding:0}
+.plate-delete[hidden]{display:none}
 </style>
 </head>
 <body>
 <h1>鋼板寸法メモ</h1>
-<small>Ver.0.6</small>
+<small>Ver.0.7</small>
 <article>
 <strong id="sync" role="status">Firebase 読み込み中…</strong>
 <p id="account"></p>
@@ -54,17 +62,17 @@ article,form{background:white;padding:16px;border-radius:12px;margin:12px 0}
 <input id="t" type="number" min="0.001" step="any" required>
 </label>
 <div id="choices"></div>
-<label>縦（mm）
-<input id="v" type="number" min="0.001" step="any" required>
-</label>
 <label>横（mm）
 <input id="h" type="number" min="0.001" step="any" required>
+</label>
+<label>縦（mm）
+<input id="v" type="number" min="0.001" step="any" required>
 </label>
 <label>枚数
 <input id="n" type="number" min="1" step="1" value="1" required>
 </label>
 <label>音声認識結果
-<textarea id="speech" placeholder="SS、厚さ1.6、縦1000、横500、枚数2"></textarea>
+<textarea id="speech" placeholder="SS、厚さ1.6、横500、縦1000、枚数2"></textarea>
 </label>
 <button type="button" id="parse">
 入力欄に反映
@@ -79,7 +87,7 @@ SS:[1.6,2.3,3.2,4.5,6,9,12],
 SUS:[1,1.5,2],
 SPG:[0.8,1,1.2,1.6,2.3,3.2]
 };
-let data=[],edit=-1;
+let data=[];
 let recognition=null;
 let listening=false;
 let restartTimer=null;
@@ -110,7 +118,7 @@ async function save(rows,expected,transfer=false){
  const snap=await tx.get(target);
  const current=snap.data()||{rev:0,imported:false};
  if(current.rev!==expected||transfer&&current.imported)throw Error('conflict');
- tx.set(target,{rows,rev:expected+1,imported:transfer||current.imported});
+ tx.set(target,{rows:rows.slice().reverse(),rev:expected+1,imported:transfer||current.imported});
  });
  return true;
  }catch(e){
@@ -120,7 +128,7 @@ async function save(rows,expected,transfer=false){
 }
 $('migrate').onclick=async()=>{
  if(confirm($('account').textContent+' に旧版の'+old.length+'件を追加します。取り込みはアカウントごとに1回です。続けますか？')){
- if(await save([...data,...old],rev,true))alert('取り込みました。');
+ if(await save([...old.slice().reverse(),...data],rev,true))alert('取り込みました。');
  }
 };
 async function connect(){
@@ -149,7 +157,7 @@ async function connect(){
  if(s.metadata.hasPendingWrites)return;
  ready=!s.metadata.fromCache;
  const d=s.data()||{rows:[],rev:0,imported:false};
- data=d.rows;rev=d.rev;imported=d.imported;
+ data=d.rows.slice().reverse();rev=d.rev;imported=d.imported;
  sync(ready?'同期済み':'再接続中・保存停止');
  render();controls();
  },e=>{ready=false;controls();sync('同期失敗 '+e.code+'。Firestoreルールを確認して再読み込みしてください')});
@@ -157,32 +165,26 @@ async function connect(){
 }
 connect().catch(()=>sync('接続できません。通信を確認して再読み込みしてください。'));
 function render(){
-$('list').replaceChildren();
-$('count').textContent=
-'登録件数：'+data.length+'件';
-data.forEach((a,i)=>{
-if(!Object.values(a).join(' ').toLowerCase()
-.includes($('search').value.toLowerCase()))return;
-let c=document.createElement('article');
-let p=document.createElement('p');
-p.textContent=
-a.k+' ｜ '+a.v+' × '+a.h+
-' mm ｜ 厚さ '+a.t+' mm ｜ '+a.n+'枚';
-c.append(p);
-let b=document.createElement('button');
-b.textContent='編集';
-b.onclick=()=>openForm(i);
-let d=document.createElement('button');
-d.textContent='削除';
-d.className='danger';
-d.onclick=()=>{
-if(confirm('削除しますか？')){
-save(data.filter((_,j)=>j!==i),rev);
-}
-};
-c.append(b,d);
-$('list').append(c);
-});
+ const list=$('list');list.replaceChildren();
+ $('count').textContent='登録件数：'+data.length+'件';
+ const grid=(values,cls)=>{const el=document.createElement('div');el.className='plate-grid '+cls;for(const value of values){const cell=document.createElement('span');cell.textContent=value;el.append(cell)}return el};
+ list.append(grid(['材質','板厚','横','縦','枚数'],'plate-head'));
+ data.forEach((a,i)=>{
+ if(!Object.values(a).join(' ').toLowerCase().includes($('search').value.toLowerCase()))return;
+ const row=document.createElement('div');row.className='plate-row';
+ const face=grid([a.k,a.t,a.h,a.v,a.n],'plate-face');face.tabIndex=0;face.setAttribute('role','button');face.setAttribute('aria-label','削除操作を表示');face.setAttribute('aria-expanded','false');
+ const del=document.createElement('button');del.className='danger plate-delete';del.textContent='削除';del.hidden=true;
+ const toggle=open=>{row.classList.toggle('open',open);del.hidden=!open;face.setAttribute('aria-expanded',String(open))};
+ const open=()=>{for(const other of list.querySelectorAll('.plate-row.open')){if(other!==row){other.classList.remove('open');other.querySelector('.plate-delete').hidden=true;other.querySelector('.plate-face').setAttribute('aria-expanded','false')}}toggle(true)};
+ let x=0,y=0,swiped=false;
+ face.addEventListener('touchstart',e=>{x=e.changedTouches[0].clientX;y=e.changedTouches[0].clientY;swiped=false},{passive:true});
+ face.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){swiped=true;if(dx<0)open();else toggle(false)}},{passive:true});
+ face.onclick=()=>{if(swiped){swiped=false;return}if(row.classList.contains('open'))toggle(false);else open()};
+ face.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();face.click()}};
+ const expected=rev;
+ del.onclick=()=>{if(expected!==rev)return;if(confirm(`${a.k} ${a.h} × ${a.v} mm を削除しますか？`))save(data.filter((_,j)=>j!==i),expected)};
+ row.append(del,face);list.append(row);
+ });
 }
 function warning(){
 let a=sizes[$('k').value];
@@ -215,22 +217,12 @@ warning()?
 '⚠ 候補にない厚さです。確認してください。':
 listening?'🎙 音声入力中…':'';
 }
-function openForm(i=-1){
-stopVoice();
-edit=i;base=rev;
-$('form').reset();
-if(i>=0){
-let a=data[i];
-for(let key of ['v','h','t','n']){
-$(key).value=a[key];
-}
-$('k').value=Object.hasOwn(sizes,a.k)?a.k:'other';
-$('other').value=Object.hasOwn(sizes,a.k)?'':a.k;
-}
-choices();
-check();
-$('form').hidden=false;
-$('form').scrollIntoView();
+function openForm(){
+ stopVoice();base=rev;
+ $('form').reset();choices();check();
+ $('form').hidden=false;
+ $('form').scrollIntoView();
+ $('mic').click();
 }
 $('add').onclick=()=>openForm();
 $('cancel').onclick=()=>{
@@ -384,9 +376,7 @@ if(!a.k){
 alert('材質を入力してください');
 return;
 }
-let next=data.slice();
-if(edit<0)next.push(a);
-else next[edit]=a;
+let next=[a,...data];
 if(await save(next,base)){
 $('form').hidden=true;
 }
